@@ -58,15 +58,44 @@ fn call(operation: &str, payload: &Value) -> ResultValue {
     .join()
     .map_err(|_| "Windows worker failed".to_owned())?
 }
-use windows::Devices::Enumeration::{DeviceClass, DeviceInformation};
+use windows::Win32::{Media::MediaFoundation::*, System::Com::CoTaskMemFree};
+
+fn camera_available() -> windows::core::Result<bool> {
+    unsafe {
+        MFStartup(MF_VERSION, MFSTARTUP_LITE)?;
+        struct MediaFoundation;
+        impl Drop for MediaFoundation {
+            fn drop(&mut self) {
+                unsafe {
+                    let _ = MFShutdown();
+                }
+            }
+        }
+        let _media_foundation = MediaFoundation;
+        let mut attributes = None;
+        MFCreateAttributes(&mut attributes, 1)?;
+        let attributes = attributes.ok_or_else(|| {
+            windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32))
+        })?;
+        attributes.SetGUID(
+            &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+            &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
+        )?;
+        let mut devices = std::ptr::null_mut();
+        let mut count = 0;
+        MFEnumDeviceSources(&attributes, &mut devices, &mut count)?;
+        if !devices.is_null() {
+            for index in 0..count as usize {
+                drop((*devices.add(index)).take());
+            }
+            CoTaskMemFree(Some(devices.cast()));
+        }
+        Ok(count > 0)
+    }
+}
 fn platform_call(operation: &str, _: &Value) -> windows::core::Result<Value> {
     match operation {
-        "isAvailable" => Ok(json!(
-            DeviceInformation::FindAllAsyncDeviceClass(DeviceClass::VideoCapture)?
-                .get()?
-                .Size()?
-                > 0
-        )),
+        "isAvailable" => Ok(json!(camera_available()?)),
         "capture" => Err(windows::core::Error::new(
             windows::core::HRESULT(0x80004001u32 as i32),
             "Camera capture requires host window integration",
