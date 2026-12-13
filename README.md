@@ -1,25 +1,40 @@
-# SurfacePHP Camera
+<p align="center">
+  <a href="https://github.com/SurfacePHP/surface"><img src="docs/banner.svg" alt="SurfacePHP Camera" width="100%"></a>
+</p>
 
-Optional MIT-licensed Android camera plugin. Install with `composer require surfacephp/camera`.
+<p align="center"><strong>Capture a JPEG with the system camera and save it in your app’s private storage.</strong></p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="src/Camera.php">PHP API</a> ·
+  <a href="https://github.com/SurfacePHP/surface/blob/main/docs/plugins.md">Plugin guide</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
+
+## Installation
+
+```sh
+composer require surfacephp/camera
+```
+
+Rebuild your app. [Platform support](https://github.com/SurfacePHP/surface/blob/main/docs/plugin-platforms.md)
+
+## Usage
+
+From a capture button, request the original resolution:
 
 ```php
 use Surface\Camera\Camera;
 
-Camera::isAvailable()->then(function (bool $available): void {
-    // Enable or disable the capture control.
-});
-
-// Call in the capture button's action.
 Camera::capture(fullResolution: true)->then(
-    function (string|false $path): void {
-        if ($path === false) return;
-        // JPEG saved in the app's private files/camera directory.
-    },
-    function (Throwable $error): void {
-        // Handle cancellation or failure.
-    }
+    fn (string|false $path) => print $path === false ? 'Cancelled' : basename($path),
+    fn (Throwable $error) => error_log($error->getMessage()),
 );
 ```
+
+<details>
+<summary>API notes and limitations</summary>
 
 Both methods return `Surface\NativeRequest`. Use `then()` in an app event loop,
 or `poll()` followed by `result()` once the request completes.
@@ -32,15 +47,16 @@ or `poll()` followed by `result()` once the request completes.
 
 Android 13+ is supported. Capture opens the system camera for explicit user
 interaction. This package declares no camera or storage permission. If another
-plugin declares CAMERA, request it before capture.
+plugin declares `CAMERA`, request it before capture.
 The hardware check does not guarantee that a usable system camera app is
 installed. Capture can fail if the camera app is missing or returns no
 valid image. Only one capture may be pending. Delete saved files when no longer needed.
-Full-resolution photos, video, and gallery selection are not supported.
-The caller owns the saved private file and can delete it when no longer needed.
-Pending requests do not survive app process death. Other platforms are unsupported.
+For gallery selection, use [Photos](https://github.com/SurfacePHP/photos). Video capture is unavailable.
+Pending requests do not survive app process death.
 
-## Development
+### Development
 
 Run `composer test` after installing dependencies. Java sources compile against
 Android SDK 36 and the SurfacePHP Android `SurfacePlugin` interface.
+
+</details>
