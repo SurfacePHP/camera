@@ -5,6 +5,10 @@
 <p align="center"><strong>Capture a JPEG with the system camera and save it in your app’s private storage.</strong></p>
 
 <p align="center">
+  <a href="https://packagist.org/packages/surfacephp/camera"><img alt="Packagist downloads" src="https://img.shields.io/packagist/dt/surfacephp/camera?style=flat-square&amp;logo=packagist"></a>
+</p>
+
+<p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#usage">Usage</a> ·
   <a href="src/Camera.php">PHP API</a> ·
