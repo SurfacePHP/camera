@@ -15,9 +15,9 @@ final class Camera
         return Native::request('camera', 'isAvailable');
     }
 
-    /** Request resolving to the app-private JPEG thumbnail path, or false if cancelled. */
-    public static function capture(): NativeRequest
+    /** Resolves to an app-private JPEG path or false on cancellation. */
+    public static function capture(bool $fullResolution = false): NativeRequest
     {
-        return Native::request('camera', 'capture');
+        return Native::request('camera', 'capture', $fullResolution ? ['fullResolution' => true] : []);
     }
 }
