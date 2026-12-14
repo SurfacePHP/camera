@@ -25,6 +25,10 @@ composer require surfacephp/camera
 
 Rebuild your app. [Platform support](https://github.com/SurfacePHP/surface/blob/main/docs/plugin-platforms.md)
 
+The iOS development backend presents the system camera and returns a
+temporary JPEG path or `false` on cancellation. Set an app-specific
+`SURFACE_APPLE_NSCameraUsageDescription` before building for a device.
+
 ## Usage
 
 From a capture button, request the original resolution:
