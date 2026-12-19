@@ -10,7 +10,7 @@ output="${1:-$PWD/libsurface_plugin_${id}.dylib}"
 mkdir -p "$(dirname "$output")"
 xcrun --sdk macosx clang -fobjc-arc -fblocks -fvisibility=hidden \
     -mmacosx-version-min=11.0 -dynamiclib -arch "${SURFACE_MACOS_ARCH:-$(uname -m)}" \
-    -framework Foundation -framework AppKit -framework Security \
+    -framework Foundation -framework AppKit -framework Security -framework Quartz -framework ImageIO -framework CoreGraphics \
     -framework UniformTypeIdentifiers -framework SystemConfiguration \
     -framework LocalAuthentication -framework UserNotifications \
     -framework AVFoundation -framework CoreLocation -framework Network \
