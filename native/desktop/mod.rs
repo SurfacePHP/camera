@@ -84,8 +84,65 @@ fn root() -> Outcome<PathBuf> {
     Ok(base.join(id))
 }
 
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+
+fn run(command: &mut Command, seconds: u64) -> Outcome<ExitStatus> {
+    use wait_timeout::ChildExt;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let parent = std::process::id();
+        // The command must not keep the camera open after the app exits.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() as u32 != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::EINTR));
+                }
+                Ok(())
+            });
+        }
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let result = child.wait_timeout(std::time::Duration::from_secs(seconds));
+    if let Ok(Some(status)) = result {
+        return Ok(status);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    result?.ok_or("camera helper timeout".into())
+}
+
+fn valid_jpeg(path: &std::path::Path) -> bool {
+    use zune_jpeg::{zune_core::options::DecoderOptions, JpegDecoder, JpegScale};
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|m| m.len() <= 32 * 1024 * 1024) {
+        return false;
+    }
+    // Decode the complete stream at reduced resolution to catch malformed
+    // and truncated frames without allocating a second full-size image.
+    let options = DecoderOptions::default()
+        .set_strict_mode(true)
+        .set_max_width(8192)
+        .set_max_height(8192)
+        .jpeg_set_scale(JpegScale::Eighth);
+    JpegDecoder::new_with_options(std::io::BufReader::new(file), options)
+        .decode()
+        .is_ok_and(|pixels| !pixels.is_empty())
+}
+
 fn source() -> Option<String> {
+    if !run(Command::new("ffmpeg").arg("-version"), 5).is_ok_and(|v| v.success()) {
+        return None;
+    }
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::FileTypeExt;
@@ -117,22 +174,32 @@ fn source() -> Option<String> {
 }
 fn confirm() -> Outcome<bool> {
     #[cfg(target_os = "linux")]
-    let status = Command::new("zenity")
-        .args(["--question", "--text=Capture one photo using your camera?"])
-        .status()?;
+    let status = run(
+        Command::new("zenity")
+            .env("ZENITY_OK", "0")
+            .env("ZENITY_CANCEL", "42")
+            .env("ZENITY_ESC", "42")
+            .env("ZENITY_ERROR", "43")
+            .env("ZENITY_TIMEOUT", "44")
+            .args([
+                "--question",
+                "--timeout=60",
+                "--text=Capture one photo using your camera?",
+            ]),
+        65,
+    )?;
     #[cfg(windows)]
-    let status=Command::new("powershell.exe").args(["-NoProfile","-STA","-Command","Add-Type -AssemblyName System.Windows.Forms; if ([Windows.Forms.MessageBox]::Show('Capture one photo using your camera?', 'Camera', 'YesNo') -ne 'Yes') { exit 1 }"]).status()?;
-    Ok(status.success())
+    let status = run(Command::new("powershell.exe").args(["-NoProfile","-STA","-Command","$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; if ([Windows.Forms.MessageBox]::Show('Capture one photo using your camera?', 'Camera', 'YesNo') -ne 'Yes') { exit 42 }"]), 65)?;
+    match status.code() {
+        Some(0) => Ok(true),
+        Some(42) => Ok(false),
+        Some(44) => Err("camera confirmation timed out".into()),
+        _ => Err("camera confirmation unavailable".into()),
+    }
 }
 fn perform(op: &str, p: &Value) -> Outcome {
     if op == "isAvailable" {
-        return Ok(json!(
-            source().is_some()
-                && Command::new("ffmpeg")
-                    .arg("-version")
-                    .output()
-                    .is_ok_and(|v| v.status.success())
-        ));
+        return Ok(json!(source().is_some()));
     }
     if op != "capture" {
         return Err("invalid operation".into());
@@ -169,15 +236,16 @@ fn perform(op: &str, p: &Value) -> Outcome {
     if p["fullResolution"] != true {
         c.args(["-vf", "scale='min(iw,640)':-2"]);
     }
-    let mut child = c.arg(&file).stdout(Stdio::null()).spawn()?;
-    use wait_timeout::ChildExt;
-    match child.wait_timeout(std::time::Duration::from_secs(20))? {
-        Some(status) if status.success() && file.metadata()?.len() > 0 => Ok(json!(file.keep()?)),
-        Some(_) => Err("capture failed".into()),
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err("capture timeout".into())
-        }
+    if !run(c.arg(&file), 20)?.success() || !valid_jpeg(&file) {
+        return Err("capture failed".into());
     }
+    Ok(json!(file.keep()?))
+}
+
+#[test]
+fn bad_frame() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert!(!valid_jpeg(file.path()));
+    std::fs::write(file.path(), b"\xff\xd8\xff\xe0partial").unwrap();
+    assert!(!valid_jpeg(file.path()));
 }

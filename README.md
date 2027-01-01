@@ -19,6 +19,9 @@
 
 ## Installation
 
+Run `surface plugin add camera` in a local 1.0.0 project. For a
+Composer installation:
+
 ```sh
 composer require surfacephp/camera
 ```
@@ -63,6 +66,18 @@ valid image. Only one capture may be pending. Delete saved files when no longer 
 For gallery selection, use [Photos](https://github.com/SurfacePHP/photos). Video capture is unavailable.
 Pending requests do not survive app process death.
 
+In 1.0.0 Android drops unfinished capture files on timeout (240 seconds)
+or host destruction. An expired result is ignored even after a new capture
+starts. Rebuild the preview client as well as the standalone app. The SDK's
+`tests/android-checks.php` verifies the returned JPEGs in a separate receiver.
+
+On iOS, start capture in the foreground. Thumbnails preserve aspect ratio
+with a longest edge of at most 1024 pixels. Backgrounding cancels capture
+and discards undelivered output. A missing purpose, denial, presentation
+failure, 240-second timeout or encoding error rejects the request. The
+SDK's `tests/apple-callbacks.php --package camera` checks ownership, size
+selection and file cleanup with a simulated picker and JPEG encoder.
+
 ### Development
 
 Run `composer test` after installing dependencies. Java sources compile against
@@ -77,4 +92,23 @@ Android SDK 36 and the SurfacePHP Android `SurfacePlugin` interface.
 
 ## Desktop support
 
-Linux and Windows require FFmpeg on PATH with V4L2 or DirectShow. The first detected device is used after confirmation via Zenity or Windows PowerShell. There is no live preview. fullResolution retains the driver default frame size; otherwise width is capped at 640. Supply SURFACE_DATA_DIR or SURFACE_APP_ID. Delete returned JPEGs after use.
+Linux and Windows require FFmpeg on PATH with V4L2 or DirectShow. The first
+detected device is used after confirmation via Zenity or Windows PowerShell.
+There is no live preview. `fullResolution` retains the driver default frame
+size; otherwise width is capped at 640. Supply `SURFACE_DATA_DIR` or
+`SURFACE_APP_ID`. Delete returned JPEGs after use. On macOS set
+`SURFACE_MACOS_CAMERA_REASON` when building the app and grant permission to
+the system camera sheet. Keep the requesting window active while granting
+permission. The output is a temporary JPEG in a private directory; remove
+the directory after use. The macOS deadline is 240 seconds, including
+permission and encoding. Denial, timeout and host shutdown reject the
+request. Cancelling the sheet resolves to `false`. To run the simulated
+sheet and encoder checks, use `tests/apple-callbacks.php --target macos
+--package camera`.
+
+Migration to 1.0.0: on Linux and Windows `false` means the user declined.
+Handle a rejected request for a missing helper, confirmation timeout, failed
+capture or invalid JPEG. The capture deadline is 20 seconds; the decoder
+accepts files up to 32 MiB and 8192 pixels per dimension. The SDK regression
+uses a fake FFmpeg executable and decodes two fixture JPEGs without opening
+the camera.

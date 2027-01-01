@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import dev.surfacephp.app.SurfacePlugin;
 import java.io.File;
@@ -17,7 +19,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class CameraPlugin implements SurfacePlugin {
-    private static final int REQUEST_CAPTURE = 4101;
+    private static int serial;
+    private int captureCode;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = () -> abort("Camera capture timed out");
     private Consumer<JSONObject> pending;
     private File captureDirectory;
     private File output;
@@ -35,9 +40,13 @@ public final class CameraPlugin implements SurfacePlugin {
                     complete.accept(error("A camera capture is already pending"));
                     return;
                 }
+                if (payload.has("fullResolution") && !(payload.opt("fullResolution") instanceof Boolean)) {
+                    complete.accept(error("fullResolution must be a boolean"));
+                    return;
+                }
                 pending = complete;
-                captureDirectory = new File(activity.getFilesDir(), "camera");
                 try {
+                    captureDirectory = new File(activity.getFilesDir(), "camera");
                     Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                     if (payload.optBoolean("fullResolution")) {
                         File staging = new File(activity.getCacheDir(), "nsh-output");
@@ -49,13 +58,11 @@ public final class CameraPlugin implements SurfacePlugin {
                         intent.setClipData(ClipData.newRawUri("photo", uri));
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                     }
-                    activity.startActivityForResult(intent, REQUEST_CAPTURE);
+                    captureCode = 0x7900 | (++serial & 0xff);
+                    ui.postDelayed(timeout, 240_000);
+                    activity.startActivityForResult(intent, captureCode);
                 } catch (IOException | RuntimeException exception) {
-                    if (output != null) output.delete();
-                    output = null;
-                    pending = null;
-                    captureDirectory = null;
-                    complete.accept(error("Cannot open the system camera"));
+                    abort("Cannot open the system camera");
                 }
                 return;
             default:
@@ -63,10 +70,24 @@ public final class CameraPlugin implements SurfacePlugin {
         }
     }
 
+    private void abort(String reason) {
+        if (pending == null) return;
+        ui.removeCallbacks(timeout);
+        Consumer<JSONObject> done = pending;
+        pending = null;
+        captureDirectory = null;
+        if (output != null) output.delete();
+        output = null;
+        done.accept(error(reason));
+    }
+
+    @Override public void onHostDestroyed() { abort("Camera host destroyed"); }
+
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode != REQUEST_CAPTURE || pending == null) return;
+        if (requestCode != captureCode || pending == null) return;
 
+        ui.removeCallbacks(timeout);
         Consumer<JSONObject> complete = pending;
         File directory = captureDirectory;
         File photo = output;

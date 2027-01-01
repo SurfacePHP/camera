@@ -5,3 +5,6 @@ on macOS 11+; optionally set `SURFACE_MACOS_ARCH`.
 the ImageKit camera sheet after permission, returning a private temporary
 JPEG or false on cancellation. Requires NSCameraUsageDescription and, in
 App Sandbox, the camera entitlement. Full resolution uses the picker output.
+Thumbnails use a maximum edge of 640 pixels. Poll the returned request;
+the permission prompt, sheet and encoding share a 240-second deadline.
+Shutdown closes the pending sheet and discards any undelivered photo.
